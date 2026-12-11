@@ -1,23 +1,42 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, CheckCircle2, GitCompare, PlusCircle, Sparkles, XCircle } from 'lucide-react'
-import { versionsAPI } from '../services/api'
+import { ArrowLeft, ArrowRight, CheckCircle2, Download, GitCompare, PlusCircle, Sparkles, XCircle } from 'lucide-react'
+import { projectsAPI, versionsAPI } from '../services/api'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
+import { exportScopeChangeOrderPDF } from '../utils/pdfExport'
 import EmptyState from '../components/common/EmptyState'
 import { extractErrorMessage, formatCurrency, formatDate, formatDateTime } from '../utils/formatters'
 
 export default function ScopeComparisonPage() {
   const { id } = useParams()
   const [data, setData] = useState(null)
+  const [project, setProject] = useState(null)
+  const [versions, setVersions] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    versionsAPI
-      .comparison(id)
-      .then(setData)
+  const loadComparison = () => {
+    Promise.all([
+      versionsAPI.comparison(id),
+      projectsAPI.get(id).catch(() => null),
+      versionsAPI.list(id).catch(() => []),
+    ])
+      .then(([comp, proj, vers]) => {
+        setData(comp)
+        setProject(proj)
+        setVersions(vers)
+      })
       .catch((err) => setError(extractErrorMessage(err)))
       .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadComparison()
   }, [id])
+
+  useRealtimeSync(id, () => {
+    loadComparison()
+  })
 
   if (loading) {
     return (
@@ -51,14 +70,24 @@ export default function ScopeComparisonPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <Link to={`/projects/${id}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900">
-          <ArrowLeft className="h-3.5 w-3.5" /> Back to {project_name}
-        </Link>
-        <h1 className="mt-1 text-2xl font-bold text-slate-900">Original vs Updated Brief Comparison</h1>
-        <p className="text-sm text-slate-500">
-          Side-by-side comparison of the original project scope (v1.0) against current official scope, including approved and rejected proposals.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <Link to={`/projects/${id}`} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900">
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to {project_name}
+          </Link>
+          <h1 className="mt-1 text-2xl font-bold text-slate-900">Original vs Updated Brief Comparison</h1>
+          <p className="text-sm text-slate-500">
+            Side-by-side comparison of the original project scope (Version 1) against current official scope, including approved and rejected proposals.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => exportScopeChangeOrderPDF({ project, comparison: data, versions })}
+          className="btn-primary text-xs shrink-0"
+        >
+          <Download className="h-4 w-4" />
+          Export Change-Order PDF
+        </button>
       </div>
 
       {/* Budget & Deadline Delta Cards */}

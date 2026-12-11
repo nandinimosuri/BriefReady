@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, History } from 'lucide-react'
 import { activityAPI } from '../services/api'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import EmptyState from '../components/common/EmptyState'
 import { extractErrorMessage, formatDateTime } from '../utils/formatters'
 
@@ -11,13 +12,22 @@ export default function AuditTrailPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  useEffect(() => {
+  const loadLogs = () => {
     const req = id ? activityAPI.listByProject(id) : activityAPI.listAll()
     req
       .then(setLogs)
       .catch((err) => setError(extractErrorMessage(err)))
       .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadLogs()
   }, [id])
+
+  useRealtimeSync(id || null, () => {
+    const req = id ? activityAPI.listByProject(id) : activityAPI.listAll()
+    req.then(setLogs).catch(() => {})
+  })
 
   return (
     <div className="space-y-6">

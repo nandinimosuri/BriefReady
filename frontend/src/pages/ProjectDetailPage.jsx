@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
+  Calculator,
   CheckCircle2,
   CheckSquare,
   ClipboardList,
@@ -11,11 +12,14 @@ import {
   Layers,
   Lightbulb,
   MessageCircleQuestion,
+  MessageSquare,
+  ShieldAlert,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useAutoRefreshOnFocus } from '../hooks/useAutoRefreshOnFocus'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import { projectsAPI } from '../services/api'
 import StatusBadge from '../components/common/StatusBadge'
 import { extractErrorMessage, formatCurrency, formatDate } from '../utils/formatters'
@@ -38,6 +42,10 @@ export default function ProjectDetailPage() {
   useAutoRefreshOnFocus(() => {
     projectsAPI.get(id).then(setProject).catch(() => {})
   }, [id])
+
+  useRealtimeSync(id, () => {
+    projectsAPI.get(id).then(setProject).catch(() => {})
+  })
 
   if (loading) {
     return (
@@ -101,6 +109,34 @@ export default function ProjectDetailPage() {
         : `Answer freelancer questions to clarify requirements (${project.pending_clarifications_count} pending).`,
       icon: MessageCircleQuestion,
       accent: 'bg-cyanbrand-50 text-cyanbrand-600',
+    },
+    {
+      to: `/projects/${id}/messages`,
+      title: 'Project Messages',
+      desc: 'Direct real-time chat with file attachments between Client and Freelancer.',
+      icon: MessageSquare,
+      accent: 'bg-electric-50 text-electric-600',
+    },
+    {
+      to: `/projects/${id}/ideas`,
+      title: 'Idea Suggestions',
+      desc: 'Propose, review, approve, or reject project ideas collaboratively.',
+      icon: Lightbulb,
+      accent: 'bg-amber-50 text-amber-600',
+    },
+    {
+      to: `/projects/${id}/estimator`,
+      title: 'Budget & Effort Estimator',
+      desc: 'Analyze module-wise complexity, engineering hours, "Why This Budget?", and variance.',
+      icon: Calculator,
+      accent: 'bg-electric-50 text-electric-600',
+    },
+    {
+      to: `/projects/${id}/risks`,
+      title: 'AI Failure Risk Engine',
+      desc: 'Predict budget, deadline, requirement, technical & scope creep risks with prevention tracking.',
+      icon: ShieldAlert,
+      accent: 'bg-rose-50 text-rose-600',
     },
     ...(isFreelancer
       ? [

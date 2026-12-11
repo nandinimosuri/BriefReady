@@ -10,11 +10,13 @@ import {
 } from 'lucide-react'
 import { projectsAPI, proposalsAPI } from '../services/api'
 import { useAutoRefreshOnFocus } from '../hooks/useAutoRefreshOnFocus'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import Modal from '../components/common/Modal'
 import StatusBadge from '../components/common/StatusBadge'
 import EmptyState from '../components/common/EmptyState'
 import ScopeImpactCard from '../components/scope/ScopeImpactCard'
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../utils/formatters'
+import { calculateScopeImpactPreview, validateProposalForm } from '../utils/scopeImpact'
 
 const EMPTY_FORM = {
   title: '',
@@ -43,6 +45,9 @@ export default function ProposalsPage() {
   const [editingProposal, setEditingProposal] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
+  const [modalError, setModalError] = useState('')
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [busySubmitId, setBusySubmitId] = useState('')
 
   const loadData = async () => {
     setLoading(true)
@@ -76,6 +81,10 @@ export default function ProposalsPage() {
     loadData()
   }, [routeProjectId])
 
+  useRealtimeSync(routeProjectId || null, () => {
+    loadData()
+  })
+
   useEffect(() => {
     const prefill = location.state?.prefillProposal
     if (prefill) {
@@ -98,54 +107,23 @@ export default function ProposalsPage() {
   )
 
   // Live local preview for Scope Impact Analyzer inside the create/edit modal
-  const liveImpactPreview = useMemo(() => {
-    if (!activeProject) return null
-    const baseBudget = Number(activeProject.budget || 0)
-    const addCost = Number(form.estimated_cost || 0)
-    const baseDays = Number(activeProject.duration_days || 0)
-    const addDays = Number(form.estimated_days || 0)
-    const budgetPct = baseBudget > 0 ? Math.round((addCost / baseBudget) * 1000) / 10 : 0
-    const timePct = baseDays > 0 ? (addDays / baseDays) * 100 : 0
-    const maxPct = Math.max(budgetPct, timePct)
-    const level = maxPct >= 30 ? 'High' : maxPct >= 12 || addDays >= 3 ? 'Medium' : 'Low'
-
-    let updatedDeadline = activeProject.deadline || ''
-    if (updatedDeadline) {
-      const d = new Date(updatedDeadline)
-      if (!Number.isNaN(d.getTime())) {
-        d.setDate(d.getDate() + addDays)
-        updatedDeadline = d.toISOString().slice(0, 10)
-      }
-    }
-
-    const validDelivs = (form.additional_deliverables || []).filter((x) => x.title?.trim())
-    return {
-      is_estimate: true,
-      estimate_label: 'ESTIMATE — Official budget and deadline will not change until client approval.',
-      currency: activeProject.currency || '₹',
-      current_budget: baseBudget,
-      additional_cost: addCost,
-      estimated_updated_budget: baseBudget + addCost,
-      budget_increase_percent: budgetPct,
-      current_duration_days: baseDays,
-      additional_days: addDays,
-      estimated_updated_duration_days: baseDays + addDays,
-      current_deadline: activeProject.deadline,
-      estimated_updated_deadline: updatedDeadline,
-      additional_deliverables_count: validDelivs.length,
-      additional_deliverables: validDelivs,
-      overall_impact_level: level,
-    }
-  }, [activeProject, form])
+  const liveImpactPreview = useMemo(
+    () => calculateScopeImpactPreview(activeProject, form),
+    [activeProject, form]
+  )
 
   const openCreate = () => {
     setEditingProposal(null)
+    setModalError('')
+    setFieldErrors({})
     setForm(EMPTY_FORM)
     setModalOpen(true)
   }
 
   const openEdit = (p) => {
     setEditingProposal(p)
+    setModalError('')
+    setFieldErrors({})
     setSelectedProjectId(p.project_id)
     setForm({
       title: p.title,
@@ -164,16 +142,25 @@ export default function ProposalsPage() {
   }
 
   const handleSave = async (submitImmediately) => {
+    if (saving) return
     const pid = routeProjectId || selectedProjectId
-    if (!pid) {
-      setError('Please select a project first.')
+    const validation = validateProposalForm(form, pid)
+    if (!validation.valid) {
+      setFieldErrors(validation.fieldErrors || {})
+      setModalError(validation.message)
       return
     }
+    setFieldErrors({})
     setSaving(true)
+    setModalError('')
     setError('')
     try {
       const payload = {
         ...form,
+        title: form.title.trim(),
+        description: form.description.trim(),
+        reason: form.reason.trim(),
+        client_benefits: form.client_benefits.trim(),
         estimated_days: Number(form.estimated_days || 0),
         estimated_cost: Number(form.estimated_cost || 0),
         additional_deliverables: form.additional_deliverables.filter((d) => d.title.trim()),
@@ -189,18 +176,23 @@ export default function ProposalsPage() {
       setModalOpen(false)
       await loadData()
     } catch (err) {
-      setError(extractErrorMessage(err))
+      setModalError(extractErrorMessage(err))
     } finally {
       setSaving(false)
     }
   }
 
   const handleSubmitDraft = async (p) => {
+    if (busySubmitId === p.id) return
+    setBusySubmitId(p.id)
+    setError('')
     try {
       await proposalsAPI.submit(p.project_id, p.id)
       await loadData()
     } catch (err) {
       setError(extractErrorMessage(err))
+    } finally {
+      setBusySubmitId('')
     }
   }
 
@@ -266,19 +258,36 @@ export default function ProposalsPage() {
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-electric-600 border-t-transparent" />
         </div>
       ) : filteredProposals.length === 0 ? (
-        <EmptyState
-          icon={Send}
-          title="No feature proposals found"
-          description="Create a Smart Feature Proposal when clients request out-of-scope additions or when you convert an AI Suggestion."
-          action={
-            projects.length > 0 && (
-              <button type="button" onClick={openCreate} className="btn-primary">
-                <Plus className="h-4 w-4" />
-                Create Feature Proposal
+        proposals.length === 0 ? (
+          <EmptyState
+            icon={Send}
+            title="No proposals yet"
+            description="Create a Smart Feature Proposal when clients request out-of-scope additions or convert an AI Suggestion."
+            action={
+              projects.length > 0 ? (
+                <button type="button" onClick={openCreate} className="btn-primary">
+                  <Plus className="h-4 w-4" />
+                  Create Feature Proposal
+                </button>
+              ) : (
+                <Link to="/freelancer/requests" className="btn-primary">
+                  View Incoming Requests
+                </Link>
+              )
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={Send}
+            title="No proposals match this filter"
+            description="Switch filters to view feature proposals in other approval stages."
+            action={
+              <button type="button" onClick={() => setStatusFilter('all')} className="btn-secondary">
+                Show All Proposals
               </button>
-            )
-          }
-        />
+            }
+          />
+        )
       ) : (
         <div className="space-y-5">
           {filteredProposals.map((p) => (
@@ -306,9 +315,18 @@ export default function ProposalsPage() {
                         <Edit3 className="h-3.5 w-3.5" />
                         Edit Estimates & Details
                       </button>
-                      <button type="button" onClick={() => handleSubmitDraft(p)} className="btn-primary text-xs py-2">
+                      <button
+                        type="button"
+                        disabled={busySubmitId === p.id}
+                        onClick={() => handleSubmitDraft(p)}
+                        className="btn-primary text-xs py-2"
+                      >
                         <Send className="h-3.5 w-3.5" />
-                        {p.status === 'modification_requested' ? 'Resubmit to Client' : 'Submit for Approval'}
+                        {busySubmitId === p.id
+                          ? 'Submitting...'
+                          : p.status === 'modification_requested'
+                          ? 'Resubmit to Client'
+                          : 'Submit for Approval'}
                       </button>
                     </>
                   )}
@@ -349,16 +367,34 @@ export default function ProposalsPage() {
       {/* Create / Edit Modal */}
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => !saving && setModalOpen(false)}
         title={editingProposal ? 'Edit Feature Proposal' : 'Create Smart Feature Proposal'}
         subtitle="Adjust estimates and preview real-time Scope Impact before submitting to the client."
         maxWidth="max-w-3xl"
       >
-        <div className="space-y-4">
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault()
+            handleSave(true)
+          }}
+          className="space-y-4"
+        >
+          {modalError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700"
+            >
+              {modalError}
+            </div>
+          )}
           {!routeProjectId && !editingProposal && (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Project</label>
+              <label htmlFor="proposal-project" className="block text-xs font-semibold text-slate-700 mb-1">
+                Project
+              </label>
               <select
+                id="proposal-project"
                 value={selectedProjectId}
                 onChange={(e) => setSelectedProjectId(e.target.value)}
                 className="input-field"
@@ -373,76 +409,132 @@ export default function ProposalsPage() {
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Feature Title</label>
+            <label htmlFor="proposal-title" className="block text-xs font-semibold text-slate-700 mb-1">
+              Feature Title
+            </label>
             <input
+              id="proposal-title"
               type="text"
               required
+              aria-invalid={Boolean(fieldErrors.title)}
+              aria-describedby={fieldErrors.title ? 'proposal-title-error' : undefined}
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
               placeholder="e.g., AI Chatbot Assistant"
               className="input-field"
             />
+            {fieldErrors.title && (
+              <p id="proposal-title-error" className="mt-1 text-xs text-rose-600">
+                {fieldErrors.title}
+              </p>
+            )}
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Feature Description</label>
+            <label htmlFor="proposal-description" className="block text-xs font-semibold text-slate-700 mb-1">
+              Feature Description
+            </label>
             <textarea
+              id="proposal-description"
               rows={2}
               required
+              aria-invalid={Boolean(fieldErrors.description)}
+              aria-describedby={fieldErrors.description ? 'proposal-description-error' : undefined}
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               className="input-field"
             />
+            {fieldErrors.description && (
+              <p id="proposal-description-error" className="mt-1 text-xs text-rose-600">
+                {fieldErrors.description}
+              </p>
+            )}
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Reason for Adding</label>
+              <label htmlFor="proposal-reason" className="block text-xs font-semibold text-slate-700 mb-1">
+                Reason for Adding
+              </label>
               <textarea
+                id="proposal-reason"
                 rows={2}
                 required
+                aria-invalid={Boolean(fieldErrors.reason)}
+                aria-describedby={fieldErrors.reason ? 'proposal-reason-error' : undefined}
                 value={form.reason}
                 onChange={(e) => setForm({ ...form, reason: e.target.value })}
                 className="input-field"
               />
+              {fieldErrors.reason && (
+                <p id="proposal-reason-error" className="mt-1 text-xs text-rose-600">
+                  {fieldErrors.reason}
+                </p>
+              )}
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Benefits to Client</label>
+              <label htmlFor="proposal-benefits" className="block text-xs font-semibold text-slate-700 mb-1">
+                Benefits to Client
+              </label>
               <textarea
+                id="proposal-benefits"
                 rows={2}
                 required
+                aria-invalid={Boolean(fieldErrors.client_benefits)}
+                aria-describedby={fieldErrors.client_benefits ? 'proposal-benefits-error' : undefined}
                 value={form.client_benefits}
                 onChange={(e) => setForm({ ...form, client_benefits: e.target.value })}
                 className="input-field"
               />
+              {fieldErrors.client_benefits && (
+                <p id="proposal-benefits-error" className="mt-1 text-xs text-rose-600">
+                  {fieldErrors.client_benefits}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="proposal-days" className="block text-xs font-semibold text-slate-700 mb-1">
                 Estimated Additional Time (Days)
               </label>
               <input
+                id="proposal-days"
                 type="number"
                 min="0"
+                aria-invalid={Boolean(fieldErrors.estimated_days)}
+                aria-describedby={fieldErrors.estimated_days ? 'proposal-days-error' : undefined}
                 value={form.estimated_days}
                 onChange={(e) => setForm({ ...form, estimated_days: e.target.value })}
                 className="input-field"
               />
+              {fieldErrors.estimated_days && (
+                <p id="proposal-days-error" className="mt-1 text-xs text-rose-600">
+                  {fieldErrors.estimated_days}
+                </p>
+              )}
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="proposal-cost" className="block text-xs font-semibold text-slate-700 mb-1">
                 Estimated Additional Cost ({activeProject?.currency || '₹'})
               </label>
               <input
+                id="proposal-cost"
                 type="number"
                 min="0"
                 step="any"
+                aria-invalid={Boolean(fieldErrors.estimated_cost)}
+                aria-describedby={fieldErrors.estimated_cost ? 'proposal-cost-error' : undefined}
                 value={form.estimated_cost}
                 onChange={(e) => setForm({ ...form, estimated_cost: e.target.value })}
                 className="input-field"
               />
+              {fieldErrors.estimated_cost && (
+                <p id="proposal-cost-error" className="mt-1 text-xs text-rose-600">
+                  {fieldErrors.estimated_cost}
+                </p>
+              )}
             </div>
           </div>
 
@@ -468,6 +560,7 @@ export default function ProposalsPage() {
                 <div key={idx} className="flex items-center gap-2">
                   <input
                     type="text"
+                    aria-label={`Deliverable ${idx + 1} title`}
                     placeholder="Deliverable title (e.g. Chatbot UI)"
                     value={d.title}
                     onChange={(e) => {
@@ -479,6 +572,7 @@ export default function ProposalsPage() {
                   />
                   <input
                     type="text"
+                    aria-label={`Deliverable ${idx + 1} description`}
                     placeholder="Short description"
                     value={d.description}
                     onChange={(e) => {
@@ -490,6 +584,7 @@ export default function ProposalsPage() {
                   />
                   <button
                     type="button"
+                    aria-label={`Remove deliverable row ${idx + 1}`}
                     onClick={() =>
                       setForm({
                         ...form,
@@ -506,8 +601,11 @@ export default function ProposalsPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Supporting Notes</label>
+            <label htmlFor="proposal-notes" className="block text-xs font-semibold text-slate-700 mb-1">
+              Supporting Notes
+            </label>
             <input
+              id="proposal-notes"
               type="text"
               value={form.supporting_notes}
               onChange={(e) => setForm({ ...form, supporting_notes: e.target.value })}
@@ -532,16 +630,15 @@ export default function ProposalsPage() {
               Save as Draft
             </button>
             <button
-              type="button"
+              type="submit"
               disabled={saving}
-              onClick={() => handleSave(true)}
               className="btn-primary"
             >
               <Send className="h-4 w-4" />
               {saving ? 'Submitting...' : 'Submit for Client Approval'}
             </button>
           </div>
-        </div>
+        </form>
       </Modal>
     </div>
   )

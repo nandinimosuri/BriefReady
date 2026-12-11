@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, GitBranch, Layers } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Download, GitBranch, Layers } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useAutoRefreshOnFocus } from '../hooks/useAutoRefreshOnFocus'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import { projectsAPI, versionsAPI } from '../services/api'
+import { exportScopeChangeOrderPDF } from '../utils/pdfExport'
 import EmptyState from '../components/common/EmptyState'
 import ProjectSelectorBar from '../components/common/ProjectSelectorBar'
 import { extractErrorMessage, formatCurrency, formatDate, formatDateTime } from '../utils/formatters'
@@ -17,6 +19,7 @@ export default function ScopeVersionsPage() {
   const [selectedId, setSelectedId] = useState(routeProjectId || '')
   const [project, setProject] = useState(null)
   const [versions, setVersions] = useState([])
+  const [comparison, setComparison] = useState(null)
   const [fromV, setFromV] = useState(1)
   const [toV, setToV] = useState(1)
   const [diffResult, setDiffResult] = useState(null)
@@ -29,9 +32,14 @@ export default function ScopeVersionsPage() {
       setProject(null)
       return
     }
-    const [proj, list] = await Promise.all([projectsAPI.get(pid), versionsAPI.list(pid)])
+    const [proj, list, comp] = await Promise.all([
+      projectsAPI.get(pid),
+      versionsAPI.list(pid),
+      versionsAPI.comparison(pid).catch(() => null),
+    ])
     setProject(proj)
     setVersions(list)
+    setComparison(comp)
     if (list.length >= 2) {
       setFromV(list[0].version_number)
       setToV(list[list.length - 1].version_number)
@@ -70,6 +78,10 @@ export default function ScopeVersionsPage() {
     if (selectedId) loadVersions(selectedId).catch(() => {})
   }, [selectedId])
 
+  useRealtimeSync(selectedId || null, () => {
+    if (selectedId) loadVersions(selectedId).catch(() => {})
+  })
+
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -93,9 +105,21 @@ export default function ScopeVersionsPage() {
           </p>
         </div>
         {selectedId && (
-          <Link to={`/projects/${selectedId}/comparison`} className="btn-secondary text-xs">
-            Original vs Updated Comparison
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {versions.length > 0 && (
+              <button
+                type="button"
+                onClick={() => exportScopeChangeOrderPDF({ project, comparison, versions })}
+                className="btn-primary text-xs"
+              >
+                <Download className="h-4 w-4" />
+                Export Change-Order PDF
+              </button>
+            )}
+            <Link to={`/projects/${selectedId}/comparison`} className="btn-secondary text-xs">
+              Original vs Updated Comparison
+            </Link>
+          </div>
         )}
       </div>
 

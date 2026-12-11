@@ -4,6 +4,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  Calculator,
   Check,
   CheckCircle2,
   Copy,
@@ -18,11 +19,13 @@ import {
   RotateCcw,
   Save,
   Send,
+  ShieldAlert,
   Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import { briefAPI, deliverablesAPI, projectsAPI } from '../services/api'
 import AIBadge from '../components/common/AIBadge'
 import EmptyState from '../components/common/EmptyState'
@@ -52,6 +55,7 @@ export default function BriefWorkspacePage() {
   const [delivDraft, setDelivDraft] = useState({ title: '', description: '', category: '' })
   const [scopeModal, setScopeModal] = useState(null) // 'approved' | 'revision_requested'
   const [scopeComment, setScopeComment] = useState('')
+  const [scopeModalError, setScopeModalError] = useState('')
   const [msg, setMsg] = useState('')
   const [error, setError] = useState('')
 
@@ -97,6 +101,10 @@ export default function BriefWorkspacePage() {
       .catch((err) => setError(extractErrorMessage(err)))
       .finally(() => setLoading(false))
   }, [routeProjectId])
+
+  useRealtimeSync(selectedId || null, () => {
+    if (selectedId) loadWorkspace(selectedId).catch(() => {})
+  })
 
   const handleProjectChange = async (pid) => {
     setSelectedId(pid)
@@ -180,8 +188,13 @@ export default function BriefWorkspacePage() {
 
   const handleDecideInitialScope = async (e) => {
     e.preventDefault()
-    if (!scopeModal) return
+    if (!scopeModal || saving) return
+    if (scopeModal === 'revision_requested' && !scopeComment.trim()) {
+      setScopeModalError('Please provide comments explaining what needs revision.')
+      return
+    }
     setSaving(true)
+    setScopeModalError('')
     setMsg('')
     setError('')
     try {
@@ -198,7 +211,7 @@ export default function BriefWorkspacePage() {
           : 'Revision request sent to the freelancer.'
       )
     } catch (err) {
-      setError(extractErrorMessage(err))
+      setScopeModalError(extractErrorMessage(err))
     } finally {
       setSaving(false)
     }
@@ -347,6 +360,14 @@ export default function BriefWorkspacePage() {
               <Download className="h-4 w-4" />
               Export PDF
             </button>
+            <Link to={`/projects/${selectedId}/estimator`} className="btn-secondary text-xs">
+              <Calculator className="h-4 w-4 text-electric-600" />
+              Feasibility Estimator
+            </Link>
+            <Link to={`/projects/${selectedId}/risks`} className="btn-secondary text-xs">
+              <ShieldAlert className="h-4 w-4 text-rose-600" />
+              Risk Analysis
+            </Link>
             {isFreelancer && (
               <>
                 <Link to={`/projects/${selectedId}/clarifications`} className="btn-secondary text-xs">
@@ -446,6 +467,7 @@ export default function BriefWorkspacePage() {
                     type="button"
                     onClick={() => {
                       setScopeComment('')
+                      setScopeModalError('')
                       setScopeModal('approved')
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-600 transition"
@@ -457,6 +479,7 @@ export default function BriefWorkspacePage() {
                     type="button"
                     onClick={() => {
                       setScopeComment('')
+                      setScopeModalError('')
                       setScopeModal('revision_requested')
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 transition"
@@ -517,10 +540,20 @@ export default function BriefWorkspacePage() {
                           className="input-field py-1.5 text-xs sm:col-span-2"
                         />
                         <div className="flex gap-1 sm:col-span-2 justify-end">
-                          <button type="button" onClick={() => handleSaveDeliverableEdit(d)} className="btn-primary py-1.5 px-2.5 text-xs">
+                          <button
+                            type="button"
+                            aria-label={`Save deliverable ${d.title}`}
+                            onClick={() => handleSaveDeliverableEdit(d)}
+                            className="btn-primary py-1.5 px-2.5 text-xs"
+                          >
                             <Save className="h-3.5 w-3.5" />
                           </button>
-                          <button type="button" onClick={() => setEditingDelivId(null)} className="btn-secondary py-1.5 px-2.5 text-xs">
+                          <button
+                            type="button"
+                            aria-label="Cancel deliverable edit"
+                            onClick={() => setEditingDelivId(null)}
+                            className="btn-secondary py-1.5 px-2.5 text-xs"
+                          >
                             <X className="h-3.5 w-3.5" />
                           </button>
                         </div>
@@ -562,6 +595,7 @@ export default function BriefWorkspacePage() {
                               </select>
                               <button
                                 type="button"
+                                aria-label={`Edit deliverable ${d.title}`}
                                 onClick={() => {
                                   setEditingDelivId(d.id)
                                   setDelivDraft({ title: d.title, description: d.description || '', category: d.category || 'Core' })
@@ -572,6 +606,7 @@ export default function BriefWorkspacePage() {
                               </button>
                               <button
                                 type="button"
+                                aria-label={`Delete deliverable ${d.title}`}
                                 onClick={() => handleDeleteDeliverable(d.id)}
                                 className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                               >
@@ -676,6 +711,7 @@ export default function BriefWorkspacePage() {
                             />
                             <button
                               type="button"
+                              aria-label={`Remove ${sec.title} item ${idx + 1}`}
                               onClick={() => removeListItem(sec.key, idx)}
                               className="mt-1.5 rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                             >
@@ -700,7 +736,7 @@ export default function BriefWorkspacePage() {
       {/* Client Initial Scope Decision Modal */}
       <Modal
         open={Boolean(scopeModal)}
-        onClose={() => setScopeModal(null)}
+        onClose={() => !saving && setScopeModal(null)}
         title={
           scopeModal === 'approved'
             ? 'Confirm Initial Project Scope (Version 1)'
@@ -714,6 +750,11 @@ export default function BriefWorkspacePage() {
         maxWidth="max-w-md"
       >
         <form onSubmit={handleDecideInitialScope} className="space-y-4">
+          {scopeModalError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
+              {scopeModalError}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Comments {scopeModal === 'revision_requested' ? '(Required)' : '(Optional)'}

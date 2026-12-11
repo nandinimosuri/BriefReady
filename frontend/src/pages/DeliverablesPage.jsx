@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, CheckSquare, Edit3, Plus, Save, Trash2, X } from 'lucide-react'
 import { deliverablesAPI, projectsAPI } from '../services/api'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import ProjectSelectorBar from '../components/common/ProjectSelectorBar'
 import StatusBadge from '../components/common/StatusBadge'
 import EmptyState from '../components/common/EmptyState'
@@ -47,6 +48,10 @@ export default function DeliverablesPage() {
       .catch((err) => setError(extractErrorMessage(err)))
       .finally(() => setLoading(false))
   }, [routeProjectId])
+
+  useRealtimeSync(selectedId || null, () => {
+    if (selectedId) loadDeliverables(selectedId).catch(() => {})
+  })
 
   const handleProjectChange = async (pid) => {
     setSelectedId(pid)
@@ -210,6 +215,7 @@ export default function DeliverablesPage() {
                           <div className="flex gap-1 sm:col-span-2 justify-end">
                             <button
                               type="button"
+                              aria-label={`Save deliverable ${d.title}`}
                               onClick={() => handleSaveEdit(d)}
                               className="btn-primary py-1.5 px-2.5 text-xs"
                             >
@@ -217,6 +223,7 @@ export default function DeliverablesPage() {
                             </button>
                             <button
                               type="button"
+                              aria-label="Cancel editing deliverable"
                               onClick={() => setEditingId(null)}
                               className="btn-secondary py-1.5 px-2.5 text-xs"
                             >
@@ -269,6 +276,7 @@ export default function DeliverablesPage() {
                               }}
                               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                               title="Edit Deliverable"
+                              aria-label={`Edit deliverable ${d.title}`}
                             >
                               <Edit3 className="h-4 w-4" />
                             </button>
@@ -277,6 +285,7 @@ export default function DeliverablesPage() {
                               onClick={() => handleRemove(d.id)}
                               className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                               title="Delete Deliverable"
+                              aria-label={`Delete deliverable ${d.title}`}
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>

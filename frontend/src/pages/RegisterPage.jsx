@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
   Briefcase,
@@ -16,11 +16,13 @@ import { extractErrorMessage } from '../utils/formatters'
 export default function RegisterPage() {
   const { register } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const initialRole = searchParams.get('role') === 'freelancer' ? 'freelancer' : 'client'
   const [form, setForm] = useState({
     name: '',
     email: '',
     password: '',
-    role: 'client',
+    role: initialRole,
     company: '',
     title: '',
     skillsText: '',
@@ -105,6 +107,7 @@ export default function RegisterPage() {
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
+                  aria-pressed={form.role === 'client'}
                   onClick={() => setForm({ ...form, role: 'client' })}
                   className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition ${
                     form.role === 'client'
@@ -120,6 +123,7 @@ export default function RegisterPage() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={form.role === 'freelancer'}
                   onClick={() => setForm({ ...form, role: 'freelancer' })}
                   className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition ${
                     form.role === 'freelancer'
@@ -273,6 +277,19 @@ export default function RegisterPage() {
                       className="input-field pl-10"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Short Bio / Delivery Approach (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={form.bio}
+                    onChange={(e) => setForm({ ...form, bio: e.target.value })}
+                    placeholder="Tell clients about your stack, strengths, and work style..."
+                    className="input-field"
+                  />
                 </div>
               </>
             )}

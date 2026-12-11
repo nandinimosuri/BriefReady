@@ -43,6 +43,7 @@ export default function FindFreelancersPage() {
   const [profileModal, setProfileModal] = useState(null)
   const [requestTarget, setRequestTarget] = useState(null)
   const [reqForm, setReqForm] = useState(INITIAL_REQUEST)
+  const [modalError, setModalError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [successMsg, setSuccessMsg] = useState('')
 
@@ -76,6 +77,7 @@ export default function FindFreelancersPage() {
 
   const openRequestModal = (fl) => {
     const defaultDate = new Date(Date.now() + 21 * 86400000).toISOString().slice(0, 10)
+    setModalError('')
     setReqForm({
       ...INITIAL_REQUEST,
       required_skills_text: (fl.skills || []).slice(0, 4).join(', '),
@@ -87,12 +89,13 @@ export default function FindFreelancersPage() {
 
   const handleFileAttach = async (e) => {
     const files = Array.from(e.target.files || []).slice(0, 5)
-    const encoded = await Promise.all(
+    setModalError('')
+    const settled = await Promise.allSettled(
       files.map(
         (file) =>
           new Promise((resolve, reject) => {
-            if (file.size > 4_000_000) {
-              reject(new Error(`File ${file.name} exceeds 4 MB limit.`))
+            if (file.size > 2_000_000) {
+              reject(new Error(`File "${file.name}" exceeds 2 MB limit (to stay within MongoDB document limits).`))
               return
             }
             const reader = new FileReader()
@@ -107,30 +110,46 @@ export default function FindFreelancersPage() {
             reader.readAsDataURL(file)
           })
       )
-    ).catch((err) => {
-      setError(err.message)
-      return []
-    })
+    )
 
+    const errors = settled.filter((r) => r.status === 'rejected').map((r) => r.reason?.message).filter(Boolean)
+    const encoded = settled.filter((r) => r.status === 'fulfilled').map((r) => r.value)
+    if (errors.length > 0) {
+      setModalError(errors[0])
+    }
     if (encoded.length > 0) {
       setReqForm((prev) => ({
         ...prev,
         attachments: [...prev.attachments, ...encoded].slice(0, 5),
       }))
     }
+    e.target.value = ''
   }
 
   const handleSendRequest = async (e) => {
     e.preventDefault()
-    if (!requestTarget) return
+    if (!requestTarget || submitting) return
+    if (reqForm.project_title.trim().length < 2) {
+      setModalError('Project title must be at least 2 characters.')
+      return
+    }
+    if (reqForm.project_description.trim().length < 10) {
+      setModalError('Project description must be at least 10 characters.')
+      return
+    }
+    if (reqForm.detailed_requirements.trim().length < 5) {
+      setModalError('Detailed requirements must be at least 5 characters.')
+      return
+    }
     setSubmitting(true)
+    setModalError('')
     setError('')
     try {
       await projectRequestsAPI.create({
         freelancer_id: requestTarget.id,
-        project_title: reqForm.project_title,
-        project_description: reqForm.project_description,
-        detailed_requirements: reqForm.detailed_requirements,
+        project_title: reqForm.project_title.trim(),
+        project_description: reqForm.project_description.trim(),
+        detailed_requirements: reqForm.detailed_requirements.trim(),
         required_skills: reqForm.required_skills_text
           .split(',')
           .map((s) => s.trim())
@@ -146,7 +165,7 @@ export default function FindFreelancersPage() {
         `Project request sent to ${requestTarget.name}! Status is Pending until they accept.`
       )
     } catch (err) {
-      setError(extractErrorMessage(err))
+      setModalError(extractErrorMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -377,12 +396,17 @@ export default function FindFreelancersPage() {
       {/* Send Project Request Modal */}
       <Modal
         open={Boolean(requestTarget)}
-        onClose={() => setRequestTarget(null)}
+        onClose={() => !submitting && setRequestTarget(null)}
         title={`Send Project Request to ${requestTarget?.name || ''}`}
         subtitle="Provide your requirements, budget, and expected deadline. The project starts once the freelancer accepts."
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSendRequest} className="space-y-4">
+          {modalError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
+              {modalError}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Project Title</label>
             <input
@@ -468,6 +492,7 @@ export default function FindFreelancersPage() {
                   />
                   <button
                     type="button"
+                    aria-label={`Remove expected deliverable ${idx + 1}`}
                     onClick={() =>
                       setReqForm({
                         ...reqForm,
@@ -523,7 +548,7 @@ export default function FindFreelancersPage() {
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Optional File Attachments (max 5 files, 4 MB each)
+              Optional File Attachments (max 5 files, 2 MB each)
             </label>
             <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-xs text-slate-600 hover:border-electric-400">
               <Paperclip className="h-4 w-4 text-electric-600" />

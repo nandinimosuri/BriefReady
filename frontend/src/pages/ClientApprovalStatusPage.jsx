@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, ShieldCheck } from 'lucide-react'
+import { ArrowRight, FolderKanban, ShieldCheck } from 'lucide-react'
 import { projectsAPI, proposalsAPI } from '../services/api'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import StatusBadge from '../components/common/StatusBadge'
 import EmptyState from '../components/common/EmptyState'
 import { extractErrorMessage, formatCurrency, formatDateTime } from '../utils/formatters'
@@ -12,7 +13,7 @@ export default function ClientApprovalStatusPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  useEffect(() => {
+  const loadAll = () => {
     Promise.all([projectsAPI.list({ include_archived: false }), proposalsAPI.listAll()])
       .then(([projList, propList]) => {
         setProjects(projList)
@@ -20,7 +21,20 @@ export default function ClientApprovalStatusPage() {
       })
       .catch((err) => setError(extractErrorMessage(err)))
       .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadAll()
   }, [])
+
+  useRealtimeSync(null, () => {
+    Promise.all([projectsAPI.list({ include_archived: false }), proposalsAPI.listAll()])
+      .then(([projList, propList]) => {
+        setProjects(projList)
+        setProposals(propList)
+      })
+      .catch(() => {})
+  })
 
   return (
     <div className="space-y-6">
@@ -45,7 +59,17 @@ export default function ClientApprovalStatusPage() {
           <div className="saas-card p-6">
             <h2 className="text-base font-bold text-slate-900 mb-4">Initial Scope Agreement Status</h2>
             {projects.length === 0 ? (
-              <p className="text-xs text-slate-400">No active projects yet.</p>
+              <EmptyState
+                compact
+                icon={FolderKanban}
+                title="No projects yet"
+                description="Accept a client project request first to share and track initial scope approvals."
+                action={
+                  <Link to="/freelancer/requests" className="btn-primary text-xs">
+                    View Incoming Requests
+                  </Link>
+                }
+              />
             ) : (
               <div className="divide-y divide-slate-100">
                 {projects.map((p) => (
@@ -74,9 +98,15 @@ export default function ClientApprovalStatusPage() {
             <h2 className="text-base font-bold text-slate-900 mb-4">Feature Proposal Client Decisions</h2>
             {proposals.length === 0 ? (
               <EmptyState
+                compact
                 icon={ShieldCheck}
-                title="No feature proposals submitted yet"
-                description="Create and submit a feature proposal to track client approvals here."
+                title="No pending approvals yet"
+                description="Create and submit a feature proposal to track client approval decisions here."
+                action={
+                  <Link to="/proposals" className="btn-secondary text-xs">
+                    Go to Feature Proposals
+                  </Link>
+                }
               />
             ) : (
               <div className="divide-y divide-slate-100">

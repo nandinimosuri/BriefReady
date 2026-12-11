@@ -39,21 +39,21 @@ export default function BriefGeneratorPage() {
         }
       })
       .catch((err) => setError(extractErrorMessage(err)))
-  }, [selectedProjectId])
+  }, [id])
 
   useEffect(() => {
     if (id) setSelectedProjectId(id)
   }, [id])
 
-  // Auto-load the client's submitted request text for the selected project
+  // Clear stale generated brief and auto-load client's submitted request text on project change
   useEffect(() => {
     if (!selectedProjectId) return
+    setGenerated(null)
+    setError('')
     projectsAPI
       .sourceRequest(selectedProjectId)
       .then((res) => {
-        if (res?.formatted_text) {
-          setRawRequest(res.formatted_text)
-        }
+        setRawRequest(res?.formatted_text || '')
       })
       .catch(() => {})
   }, [selectedProjectId])
@@ -163,6 +163,7 @@ export default function BriefGeneratorPage() {
                 />
                 <button
                   type="button"
+                  aria-label={`Remove ${title} item ${idx + 1}`}
                   onClick={() => removeListItem(field, idx)}
                   className="mt-1.5 rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                 >
@@ -392,6 +393,7 @@ export default function BriefGeneratorPage() {
                   />
                   <button
                     type="button"
+                    aria-label={`Remove deliverable ${idx + 1}`}
                     onClick={() => removeListItem('deliverables_checklist', idx)}
                     className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 justify-self-end"
                   >

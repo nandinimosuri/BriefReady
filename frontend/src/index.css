@@ -4,7 +4,7 @@
 
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-900 font-sans;
+    @apply bg-[#f6f4ff] text-slate-900 font-sans selection:bg-violet-200 selection:text-violet-900;
   }
 
   h1, h2, h3, h4 {
@@ -14,22 +14,34 @@
 
 @layer components {
   .saas-card {
-    @apply bg-white border border-slate-200/90 rounded-2xl shadow-card;
+    @apply bg-white border border-violet-100/90 rounded-2xl shadow-card transition-all duration-200;
+  }
+
+  .glass-panel {
+    @apply bg-white/80 backdrop-blur-md border border-violet-100/80 rounded-2xl shadow-card;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-electric-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-electric-700 focus:outline-none focus:ring-2 focus:ring-electric-500/40 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7c3aed] to-[#6d28d9] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:from-[#6d28d9] hover:to-[#5b21b6] hover:shadow-md active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-violet-500/40 disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-all duration-150 hover:bg-slate-50 hover:border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-300/50 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-violet-200/80 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition-all duration-150 hover:bg-violet-50/70 hover:border-violet-300 hover:text-violet-900 active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-violet-300/50 disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
   .btn-cyan {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-cyanbrand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:bg-cyanbrand-500 focus:outline-none focus:ring-2 focus:ring-cyanbrand-500/40 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333ea] to-[#7e22ce] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all duration-150 hover:from-[#7e22ce] hover:to-[#6b21a8] hover:shadow-md active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-purple-500/40 disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
   .input-field {
-    @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-electric-500 focus:outline-none focus:ring-2 focus:ring-electric-500/20;
+    @apply w-full rounded-xl border border-violet-200/80 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

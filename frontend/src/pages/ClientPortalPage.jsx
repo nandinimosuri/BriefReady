@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useAutoRefreshOnFocus } from '../hooks/useAutoRefreshOnFocus'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import { briefAPI, projectsAPI, proposalsAPI } from '../services/api'
 import Modal from '../components/common/Modal'
 import StatusBadge from '../components/common/StatusBadge'
@@ -33,6 +34,7 @@ export default function ClientPortalPage() {
 
   const [decisionModal, setDecisionModal] = useState(null) // { proposal, decision }
   const [comments, setComments] = useState('')
+  const [modalError, setModalError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   const loadPortal = async (pidOverride) => {
@@ -70,17 +72,27 @@ export default function ClientPortalPage() {
     loadPortal(selectedProjectId || routeProjectId)
   }, [selectedProjectId, routeProjectId])
 
+  useRealtimeSync(selectedProjectId || routeProjectId || null, () => {
+    loadPortal(selectedProjectId || routeProjectId)
+  })
+
   const activeProject = projects.find((p) => p.id === selectedProjectId)
 
   const openDecisionModal = (proposal, decision) => {
     setComments('')
+    setModalError('')
     setDecisionModal({ proposal, decision })
   }
 
   const handleConfirmDecision = async (e) => {
     e.preventDefault()
-    if (!decisionModal) return
+    if (!decisionModal || submitting) return
+    if (decisionModal.decision === 'modification_requested' && !comments.trim()) {
+      setModalError('Please provide comments explaining the requested modifications.')
+      return
+    }
     setSubmitting(true)
+    setModalError('')
     setError('')
     setSuccessMsg('')
     try {
@@ -98,7 +110,7 @@ export default function ClientPortalPage() {
       setDecisionModal(null)
       await loadPortal(selectedProjectId)
     } catch (err) {
-      setError(extractErrorMessage(err))
+      setModalError(extractErrorMessage(err))
     } finally {
       setSubmitting(false)
     }
@@ -159,8 +171,15 @@ export default function ClientPortalPage() {
       ) : !activeProject ? (
         <EmptyState
           icon={ShieldCheck}
-          title="No shared projects found"
-          description="When a freelancer links your email address to a project, it will appear here for review."
+          title="No projects yet"
+          description="Start a project with a freelancer to review official briefs and approve feature proposals here."
+          action={
+            isClient && (
+              <Link to="/find-freelancers" className="btn-primary text-xs">
+                Create Your First Project
+              </Link>
+            )
+          }
         />
       ) : (
         <>
@@ -220,9 +239,10 @@ export default function ClientPortalPage() {
             <h2 className="text-lg font-bold text-slate-900">Feature Proposals</h2>
             {proposals.length === 0 ? (
               <EmptyState
+                compact
                 icon={ShieldCheck}
-                title="No proposals submitted yet"
-                description="Additional feature proposals submitted by your freelancer will appear here for approval."
+                title="No pending approvals yet"
+                description="No additional feature proposals have been submitted for this project yet."
               />
             ) : (
               proposals.map((p) => (
@@ -320,7 +340,7 @@ export default function ClientPortalPage() {
       {/* Decision Modal */}
       <Modal
         open={Boolean(decisionModal)}
-        onClose={() => setDecisionModal(null)}
+        onClose={() => !submitting && setDecisionModal(null)}
         title={
           decisionModal?.decision === 'approved'
             ? `Approve "${decisionModal?.proposal?.title}"`
@@ -338,11 +358,17 @@ export default function ClientPortalPage() {
         maxWidth="max-w-lg"
       >
         <form onSubmit={handleConfirmDecision} className="space-y-4">
+          {modalError && (
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
+              {modalError}
+            </div>
+          )}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="decision-comments" className="block text-xs font-semibold text-slate-700 mb-1.5">
               Comments {decisionModal?.decision === 'modification_requested' ? '(Required)' : '(Optional)'}
             </label>
             <textarea
+              id="decision-comments"
               rows={3}
               required={decisionModal?.decision === 'modification_requested'}
               value={comments}

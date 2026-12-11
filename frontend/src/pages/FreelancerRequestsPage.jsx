@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, CheckCircle2, Download, Inbox, Paperclip, XCircle } from 'lucide-react'
 import { projectRequestsAPI } from '../services/api'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import Modal from '../components/common/Modal'
 import StatusBadge from '../components/common/StatusBadge'
 import EmptyState from '../components/common/EmptyState'
@@ -17,6 +18,7 @@ export default function FreelancerRequestsPage() {
 
   const [rejectTarget, setRejectTarget] = useState(null)
   const [rejectReason, setRejectReason] = useState('')
+  const [modalError, setModalError] = useState('')
 
   const load = async () => {
     setLoading(true)
@@ -34,7 +36,12 @@ export default function FreelancerRequestsPage() {
     load()
   }, [])
 
+  useRealtimeSync(null, () => {
+    projectRequestsAPI.list().then(setRequests).catch(() => {})
+  })
+
   const handleAccept = async (req) => {
+    if (busyId) return
     setBusyId(req.id)
     setError('')
     try {
@@ -49,8 +56,9 @@ export default function FreelancerRequestsPage() {
 
   const handleRejectConfirm = async (e) => {
     e.preventDefault()
-    if (!rejectTarget) return
+    if (!rejectTarget || busyId) return
     setBusyId(rejectTarget.id)
+    setModalError('')
     setError('')
     try {
       await projectRequestsAPI.reject(rejectTarget.id, rejectReason)
@@ -58,7 +66,7 @@ export default function FreelancerRequestsPage() {
       setRejectReason('')
       await load()
     } catch (err) {
-      setError(extractErrorMessage(err))
+      setModalError(extractErrorMessage(err))
     } finally {
       setBusyId('')
     }
@@ -174,8 +182,11 @@ export default function FreelancerRequestsPage() {
                       </button>
                       <button
                         type="button"
-                        disabled={busyId === r.id}
-                        onClick={() => setRejectTarget(r)}
+                        disabled={Boolean(busyId)}
+                        onClick={() => {
+                          setModalError('')
+                          setRejectTarget(r)
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 transition"
                       >
                         <XCircle className="h-4 w-4" />
@@ -243,17 +254,23 @@ export default function FreelancerRequestsPage() {
       {/* Reject Modal */}
       <Modal
         open={Boolean(rejectTarget)}
-        onClose={() => setRejectTarget(null)}
+        onClose={() => !busyId && setRejectTarget(null)}
         title={`Decline "${rejectTarget?.project_title || ''}"`}
         subtitle="Rejected requests will not create an active project."
         maxWidth="max-w-md"
       >
         <form onSubmit={handleRejectConfirm} className="space-y-4">
+          {modalError && (
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
+              {modalError}
+            </div>
+          )}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label htmlFor="decline-reason" className="block text-xs font-semibold text-slate-700 mb-1">
               Reason for declining (optional)
             </label>
             <textarea
+              id="decline-reason"
               rows={3}
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}

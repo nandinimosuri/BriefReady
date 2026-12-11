@@ -1,9 +1,11 @@
 import React from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { AuthProvider } from './context/AuthContext'
+import { AuthProvider, useAuth } from './context/AuthContext'
+import { WebSocketProvider } from './context/WebSocketContext'
 import AppLayout from './components/layout/AppLayout'
 import ProtectedRoute from './components/layout/ProtectedRoute'
 
+import LandingPage from './pages/LandingPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import ProfilePage from './pages/ProfilePage'
@@ -20,30 +22,48 @@ import DeliverablesPage from './pages/DeliverablesPage'
 import AISuggestionsPage from './pages/AISuggestionsPage'
 import ProposalsPage from './pages/ProposalsPage'
 import ScopeImpactPage from './pages/ScopeImpactPage'
+import BudgetEstimatorPage from './pages/BudgetEstimatorPage'
+import RiskPredictionPage from './pages/RiskPredictionPage'
 import ClientApprovalStatusPage from './pages/ClientApprovalStatusPage'
 import ClientPortalPage from './pages/ClientPortalPage'
 import ScopeComparisonPage from './pages/ScopeComparisonPage'
 import ScopeVersionsPage from './pages/ScopeVersionsPage'
 import AuditTrailPage from './pages/AuditTrailPage'
 import NotificationsPage from './pages/NotificationsPage'
+import MessagesPage from './pages/MessagesPage'
+import IdeasPage from './pages/IdeasPage'
+import HelpSupportPage from './pages/HelpSupportPage'
+
+function LandingEntry() {
+  const { user, loading } = useAuth()
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f6f4ff]">
+        <div className="h-9 w-9 animate-spin rounded-full border-4 border-violet-600 border-t-transparent" />
+      </div>
+    )
+  }
+  return user ? <Navigate to="/dashboard" replace /> : <LandingPage />
+}
 
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
-        <Routes>
+        <WebSocketProvider>
+          <Routes>
+          <Route path="/" element={<LandingEntry />} />
+          <Route path="/welcome" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
 
           <Route
-            path="/"
             element={
               <ProtectedRoute>
                 <AppLayout />
               </ProtectedRoute>
             }
           >
-            <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="dashboard" element={<DashboardPage />} />
 
             {/* Client Discovery & Requests */}
@@ -173,6 +193,14 @@ export default function App() {
               }
             />
 
+            {/* Budget & Effort Feasibility Estimator */}
+            <Route path="budget-estimator" element={<BudgetEstimatorPage />} />
+            <Route path="projects/:id/estimator" element={<BudgetEstimatorPage />} />
+
+            {/* AI Project Failure Prediction & Risk Engine */}
+            <Route path="risk-analysis" element={<RiskPredictionPage />} />
+            <Route path="projects/:id/risks" element={<RiskPredictionPage />} />
+
             {/* Client Feature Approval Portal */}
             <Route path="client-portal" element={<ClientPortalPage />} />
             <Route path="projects/:id/portal" element={<ClientPortalPage />} />
@@ -186,12 +214,21 @@ export default function App() {
             <Route path="audit-trail" element={<AuditTrailPage />} />
             <Route path="projects/:id/audit" element={<AuditTrailPage />} />
 
+            {/* Two-Way Messaging & Idea Suggestions */}
+            <Route path="messages" element={<MessagesPage />} />
+            <Route path="projects/:id/messages" element={<MessagesPage />} />
+            <Route path="ideas" element={<IdeasPage />} />
+            <Route path="projects/:id/ideas" element={<IdeasPage />} />
+
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="profile" element={<ProfilePage />} />
+            <Route path="settings" element={<ProfilePage />} />
+            <Route path="help" element={<HelpSupportPage />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
+          </Routes>
+        </WebSocketProvider>
       </BrowserRouter>
     </AuthProvider>
   )

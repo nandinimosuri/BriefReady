@@ -7,6 +7,7 @@ import ScopeImpactCard from '../components/scope/ScopeImpactCard'
 import StatusBadge from '../components/common/StatusBadge'
 import EmptyState from '../components/common/EmptyState'
 import { extractErrorMessage } from '../utils/formatters'
+import { calculateScopeImpactPreview } from '../utils/scopeImpact'
 
 export default function ScopeImpactPage() {
   const [projects, setProjects] = useState([])
@@ -45,40 +46,17 @@ export default function ScopeImpactPage() {
 
   const activeProject = projects.find((p) => p.id === selectedId)
 
-  const simulatedImpact = useMemo(() => {
-    if (!activeProject) return null
-    const baseBudget = Number(activeProject.budget || 0)
-    const addCost = Number(simCost || 0)
-    const baseDays = Number(activeProject.duration_days || 0)
-    const addDays = Number(simDays || 0)
-    const pct = baseBudget > 0 ? Math.round((addCost / baseBudget) * 1000) / 10 : 0
-    const level = pct >= 30 ? 'High' : pct >= 12 || addDays >= 3 ? 'Medium' : 'Low'
-    let updatedDeadline = activeProject.deadline || ''
-    if (updatedDeadline) {
-      const d = new Date(updatedDeadline)
-      if (!Number.isNaN(d.getTime())) {
-        d.setDate(d.getDate() + addDays)
-        updatedDeadline = d.toISOString().slice(0, 10)
-      }
-    }
-    return {
-      is_estimate: true,
-      estimate_label: 'SIMULATED ESTIMATE — Official project budget and deadline only update upon client approval.',
-      currency: activeProject.currency || '₹',
-      current_budget: baseBudget,
-      additional_cost: addCost,
-      estimated_updated_budget: baseBudget + addCost,
-      budget_increase_percent: pct,
-      current_duration_days: baseDays,
-      additional_days: addDays,
-      estimated_updated_duration_days: baseDays + addDays,
-      current_deadline: activeProject.deadline,
-      estimated_updated_deadline: updatedDeadline,
-      additional_deliverables_count: 1,
-      additional_deliverables: [{ title: 'Simulated Scope Addition' }],
-      overall_impact_level: level,
-    }
-  }, [activeProject, simCost, simDays])
+  const simulatedImpact = useMemo(
+    () =>
+      calculateScopeImpactPreview(activeProject, {
+        estimated_cost: simCost,
+        estimated_days: simDays,
+        estimate_label: 'SIMULATED ESTIMATE — Official project budget and deadline only update upon client approval.',
+        overrideDeliverablesCount: 1,
+        overrideDeliverables: [{ title: 'Simulated Scope Addition' }],
+      }),
+    [activeProject, simCost, simDays]
+  )
 
   const handleSaveEstimates = async (p) => {
     try {
@@ -114,7 +92,9 @@ export default function ScopeImpactPage() {
       />
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          {error}
+        </div>
       )}
 
       {activeProject && (
@@ -125,10 +105,11 @@ export default function ScopeImpactPage() {
           </div>
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="sim-extra-days" className="block text-xs font-semibold text-slate-700 mb-1">
                 Extra Development Days
               </label>
               <input
+                id="sim-extra-days"
                 type="number"
                 min="0"
                 value={simDays}
@@ -137,10 +118,11 @@ export default function ScopeImpactPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+              <label htmlFor="sim-extra-cost" className="block text-xs font-semibold text-slate-700 mb-1">
                 Additional Estimated Cost ({activeProject.currency})
               </label>
               <input
+                id="sim-extra-cost"
                 type="number"
                 min="0"
                 step="any"

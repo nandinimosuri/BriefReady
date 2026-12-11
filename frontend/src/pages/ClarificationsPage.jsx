@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import { briefAPI, clarificationsAPI, projectsAPI } from '../services/api'
 import ProjectSelectorBar from '../components/common/ProjectSelectorBar'
 import StatusBadge from '../components/common/StatusBadge'
@@ -62,6 +63,10 @@ export default function ClarificationsPage() {
       .catch((err) => setError(extractErrorMessage(err)))
       .finally(() => setLoading(false))
   }, [routeProjectId])
+
+  useRealtimeSync(selectedId || null, () => {
+    if (selectedId) loadProjectData(selectedId).catch(() => {})
+  })
 
   const handleProjectChange = async (pid) => {
     setSelectedId(pid)
@@ -270,6 +275,7 @@ export default function ClarificationsPage() {
                 />
                 <button
                   type="button"
+                  aria-label={`Remove draft question ${idx + 1}`}
                   onClick={() => setDraftQuestions(draftQuestions.filter((_, i) => i !== idx))}
                   className="rounded-lg p-1.5 text-slate-400 hover:text-rose-600 justify-self-end"
                 >

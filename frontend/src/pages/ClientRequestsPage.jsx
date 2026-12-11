@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, Download, Paperclip, Send, Users } from 'lucide-react'
 import { projectRequestsAPI } from '../services/api'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import StatusBadge from '../components/common/StatusBadge'
 import EmptyState from '../components/common/EmptyState'
 import { extractErrorMessage, formatCurrency, formatDate, formatDateTime } from '../utils/formatters'
@@ -27,6 +28,10 @@ export default function ClientRequestsPage() {
   useEffect(() => {
     load()
   }, [])
+
+  useRealtimeSync(null, () => {
+    projectRequestsAPI.list().then(setRequests).catch(() => {})
+  })
 
   const handleDownload = async (reqId, att) => {
     try {

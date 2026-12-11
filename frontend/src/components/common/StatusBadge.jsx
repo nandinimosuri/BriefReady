@@ -2,12 +2,12 @@ import React from 'react'
 
 const STATUS_STYLES = {
   // Project statuses
-  brief_pending: 'bg-slate-100 text-slate-700 border-slate-200',
+  brief_pending: 'bg-violet-50 text-violet-700 border-violet-200',
   scope_review: 'bg-amber-50 text-amber-700 border-amber-200',
   planning: 'bg-slate-100 text-slate-700 border-slate-200',
-  active: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  active: 'bg-electric-50 text-electric-700 border-electric-200',
   on_hold: 'bg-amber-50 text-amber-700 border-amber-200',
-  completed: 'bg-electric-50 text-electric-700 border-electric-200',
+  completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   archived: 'bg-slate-100 text-slate-500 border-slate-200',
   // Request statuses
   pending: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -36,13 +36,38 @@ const STATUS_STYLES = {
   Low: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   Medium: 'bg-amber-50 text-amber-700 border-amber-200',
   High: 'bg-rose-50 text-rose-700 border-rose-200',
+  // Budget Variance & Timeline Feasibility
+  'UNDER-SCOPED': 'bg-rose-50 text-rose-700 border-rose-200',
+  ALIGNED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  COMFORTABLE: 'bg-electric-50 text-electric-700 border-electric-200',
+  UNREALISTIC: 'bg-rose-50 text-rose-700 border-rose-200',
+  TIGHT: 'bg-amber-50 text-amber-700 border-amber-200',
+  FEASIBLE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  // Missing requirement severity
+  Critical: 'bg-rose-50 text-rose-700 border-rose-200',
+  Important: 'bg-amber-50 text-amber-700 border-amber-200',
+  Optional: 'bg-cyanbrand-50 text-cyanbrand-600 border-cyanbrand-100',
+  // Risk prediction statuses
+  'Low Risk': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  'Medium Risk': 'bg-amber-50 text-amber-700 border-amber-200',
+  'High Risk': 'bg-orange-50 text-orange-700 border-orange-200',
+  'Critical Risk': 'bg-rose-50 text-rose-700 border-rose-200',
+  open: 'bg-rose-50 text-rose-700 border-rose-200',
+  improving: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  worsening: 'bg-rose-50 text-rose-700 border-rose-200',
+  stable: 'bg-slate-100 text-slate-600 border-slate-200',
+  initial: 'bg-cyanbrand-50 text-cyanbrand-600 border-cyanbrand-100',
+  // Idea suggestion statuses
+  Pending: 'bg-amber-50 text-amber-700 border-amber-200',
+  Approved: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  Rejected: 'bg-rose-50 text-rose-700 border-rose-200',
 }
 
 const LABELS = {
-  brief_pending: 'Brief Preparation',
-  scope_review: 'Scope Review',
+  brief_pending: 'Pending',
+  scope_review: 'Under Review',
   planning: 'Planning',
-  active: 'In Development',
+  active: 'In Progress',
   on_hold: 'On Hold',
   completed: 'Completed',
   archived: 'Archived',
@@ -64,6 +89,11 @@ const LABELS = {
   part_time: 'Part-Time',
   busy: 'Busy',
   unavailable: 'Unavailable',
+  open: 'Open',
+  improving: 'Improving',
+  worsening: 'Worsening',
+  stable: 'Stable',
+  initial: 'Initial Assessment',
 }
 
 export default function StatusBadge({ status, className = '' }) {

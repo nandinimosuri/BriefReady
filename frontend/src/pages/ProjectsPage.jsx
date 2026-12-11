@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Archive,
   Calendar,
@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useAutoRefreshOnFocus } from '../hooks/useAutoRefreshOnFocus'
+import { useRealtimeSync } from '../hooks/useRealtimeSync'
 import { projectsAPI } from '../services/api'
 import Modal from '../components/common/Modal'
 import StatusBadge from '../components/common/StatusBadge'
@@ -21,16 +22,24 @@ export default function ProjectsPage() {
   const { user } = useAuth()
   const isFreelancer = String(user?.role || '').trim().toLowerCase() === 'freelancer'
 
+  const [searchParams] = useSearchParams()
   const [projects, setProjects] = useState([])
   const [loading, setLoading] = useState(true)
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(() => searchParams.get('q') || '')
   const [statusFilter, setStatusFilter] = useState('all')
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    const qParam = searchParams.get('q')
+    if (qParam !== null) setSearch(qParam)
+  }, [searchParams])
 
   const [editingProject, setEditingProject] = useState(null)
   const [form, setForm] = useState({ name: '', description: '', budget: 0, duration_days: 14, deadline: '', status: 'active' })
   const [saving, setSaving] = useState(false)
+  const [modalError, setModalError] = useState('')
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [deleting, setDeleting] = useState(false)
 
   const loadProjects = async () => {
     setLoading(true)
@@ -52,8 +61,13 @@ export default function ProjectsPage() {
     projectsAPI.list({ include_archived: true }).then(setProjects).catch(() => {})
   }, [])
 
+  useRealtimeSync(null, () => {
+    projectsAPI.list({ include_archived: true }).then(setProjects).catch(() => {})
+  })
+
   const openEdit = (p) => {
     setEditingProject(p)
+    setModalError('')
     setForm({
       name: p.name,
       description: p.description || '',
@@ -64,14 +78,34 @@ export default function ProjectsPage() {
     })
   }
 
+  const handleDeadlineChange = (newDeadline) => {
+    let nextDays = form.duration_days
+    if (newDeadline) {
+      const targetMs = new Date(newDeadline).getTime()
+      const baseMs = editingProject?.created_at
+        ? new Date(editingProject.created_at.slice(0, 10)).getTime()
+        : Date.now()
+      if (!Number.isNaN(targetMs) && !Number.isNaN(baseMs)) {
+        nextDays = Math.max(1, Math.round((targetMs - baseMs) / 86400000))
+      }
+    }
+    setForm({ ...form, deadline: newDeadline, duration_days: nextDays })
+  }
+
   const handleSave = async (e) => {
     e.preventDefault()
-    if (!editingProject) return
+    if (!editingProject || saving) return
+    if (form.name.trim().length < 2) {
+      setModalError('Project name must be at least 2 characters.')
+      return
+    }
     setSaving(true)
+    setModalError('')
     setError('')
     try {
       await projectsAPI.update(editingProject.id, {
         ...form,
+        name: form.name.trim(),
         budget: Number(form.budget),
         duration_days: Number(form.duration_days),
         deadline: form.deadline || null,
@@ -79,7 +113,7 @@ export default function ProjectsPage() {
       setEditingProject(null)
       await loadProjects()
     } catch (err) {
-      setError(extractErrorMessage(err))
+      setModalError(extractErrorMessage(err))
     } finally {
       setSaving(false)
     }
@@ -95,13 +129,17 @@ export default function ProjectsPage() {
   }
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
+    setModalError('')
     try {
       await projectsAPI.remove(deleteTarget.id)
       setDeleteTarget(null)
       await loadProjects()
     } catch (err) {
-      setError(extractErrorMessage(err))
+      setModalError(extractErrorMessage(err))
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -154,9 +192,9 @@ export default function ProjectsPage() {
           className="input-field sm:w-52"
         >
           <option value="all">All Statuses</option>
-          <option value="brief_pending">Brief Preparation</option>
-          <option value="scope_review">Scope Review</option>
-          <option value="active">In Development</option>
+          <option value="brief_pending">Pending</option>
+          <option value="scope_review">Under Review</option>
+          <option value="active">In Progress</option>
           <option value="on_hold">On Hold</option>
           <option value="completed">Completed</option>
           <option value="archived">Archived</option>
@@ -168,20 +206,40 @@ export default function ProjectsPage() {
           <div className="h-8 w-8 animate-spin rounded-full border-4 border-electric-600 border-t-transparent" />
         </div>
       ) : filtered.length === 0 ? (
-        <EmptyState
-          icon={FolderKanban}
-          title="No assigned projects yet"
-          description={
-            isFreelancer
-              ? 'Accept an incoming client project request to start generating its brief and managing scope.'
-              : 'Browse registered freelancers and submit a project request. Accepted requests appear here.'
-          }
-          action={
-            <Link to={isFreelancer ? '/freelancer/requests' : '/find-freelancers'} className="btn-primary">
-              {isFreelancer ? 'View Incoming Requests' : 'Find Freelancers'}
-            </Link>
-          }
-        />
+        projects.length === 0 ? (
+          <EmptyState
+            icon={FolderKanban}
+            title="No projects yet"
+            description={
+              isFreelancer
+                ? 'Start managing your projects by accepting an incoming client project request.'
+                : 'Start managing your projects by creating your first project request with a freelancer.'
+            }
+            action={
+              <Link to={isFreelancer ? '/freelancer/requests' : '/find-freelancers'} className="btn-primary">
+                {isFreelancer ? 'View Incoming Requests' : 'Create Your First Project'}
+              </Link>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={Search}
+            title="No matching projects"
+            description="No projects matched your current search or status filter."
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('')
+                  setStatusFilter('all')
+                }}
+                className="btn-secondary"
+              >
+                Clear Filters
+              </button>
+            }
+          />
+        )
       ) : (
         <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">
           {filtered.map((p) => (
@@ -234,6 +292,7 @@ export default function ProjectsPage() {
                       type="button"
                       onClick={() => openEdit(p)}
                       title="Edit Project"
+                      aria-label={`Edit project ${p.name}`}
                       className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
                     >
                       <Edit3 className="h-4 w-4" />
@@ -242,6 +301,7 @@ export default function ProjectsPage() {
                       type="button"
                       onClick={() => handleArchive(p)}
                       title={p.status === 'archived' ? 'Restore Project' : 'Archive Project'}
+                      aria-label={p.status === 'archived' ? `Restore project ${p.name}` : `Archive project ${p.name}`}
                       className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-amber-600"
                     >
                       <Archive className="h-4 w-4" />
@@ -250,6 +310,7 @@ export default function ProjectsPage() {
                       type="button"
                       onClick={() => setDeleteTarget(p)}
                       title="Delete Project"
+                      aria-label={`Delete project ${p.name}`}
                       className="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -265,10 +326,15 @@ export default function ProjectsPage() {
       {/* Edit Modal */}
       <Modal
         open={Boolean(editingProject)}
-        onClose={() => setEditingProject(null)}
+        onClose={() => !saving && setEditingProject(null)}
         title="Edit Project Details"
       >
         <form onSubmit={handleSave} className="space-y-4">
+          {modalError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
+              {modalError}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">Project Name</label>
             <input
@@ -296,20 +362,22 @@ export default function ProjectsPage() {
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
                 className="input-field"
               >
-                <option value="brief_pending">Brief Preparation</option>
-                <option value="scope_review">Scope Review</option>
-                <option value="active">In Development</option>
+                <option value="brief_pending">Pending</option>
+                <option value="scope_review">Under Review</option>
+                <option value="active">In Progress</option>
                 <option value="on_hold">On Hold</option>
                 <option value="completed">Completed</option>
                 <option value="archived">Archived</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Deadline</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Deadline ({form.duration_days}d)
+              </label>
               <input
                 type="date"
                 value={form.deadline ? form.deadline.slice(0, 10) : ''}
-                onChange={(e) => setForm({ ...form, deadline: e.target.value })}
+                onChange={(e) => handleDeadlineChange(e.target.value)}
                 className="input-field"
               />
             </div>
@@ -328,24 +396,30 @@ export default function ProjectsPage() {
       {/* Delete Confirmation Modal */}
       <Modal
         open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => !deleting && setDeleteTarget(null)}
         title="Confirm Project Deletion"
         maxWidth="max-w-md"
       >
+        {modalError && (
+          <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
+            {modalError}
+          </div>
+        )}
         <p className="text-sm text-slate-600">
           Are you sure you want to permanently delete <strong>{deleteTarget?.name}</strong> and all its briefs,
           clarifications, proposals, and version history?
         </p>
         <div className="mt-5 flex justify-end gap-2.5">
-          <button type="button" onClick={() => setDeleteTarget(null)} className="btn-secondary">
+          <button type="button" disabled={deleting} onClick={() => setDeleteTarget(null)} className="btn-secondary">
             Cancel
           </button>
           <button
             type="button"
+            disabled={deleting}
             onClick={handleDeleteConfirm}
-            className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-700"
+            className="rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
           >
-            Delete Permanently
+            {deleting ? 'Deleting...' : 'Delete Permanently'}
           </button>
         </div>
       </Modal>

@@ -1,17 +1,23 @@
-
 import axios from 'axios'
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || ''
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL || (import.meta.env.DEV ? '' : 'http://127.0.0.1:8000')
 
 const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: 65000,
   headers: {
     'Content-Type': 'application/json',
     'Cache-Control': 'no-cache',
     Pragma: 'no-cache',
   },
 })
+
+function emitApiStatus(status, detail = '') {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('briefready:api-status', { detail: { status, detail } }))
+  }
+}
 
 export const healthAPI = {
   check: () => api.get('/api/health').then((r) => r.data),
@@ -22,15 +28,51 @@ api.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+
+  // Emit "waking" if a request stays in-flight > 3.5s (e.g., Render free-tier cold start)
+  if (!config._wakeTimer) {
+    config._wakeTimer = setTimeout(() => {
+      emitApiStatus('waking', 'Waking up backend service (this can take up to ~45s on cold start)...')
+    }, 3500)
+  }
   return config
 })
 
 api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    const reqUrl = error?.config?.url || ''
+  (response) => {
+    if (response?.config?._wakeTimer) {
+      clearTimeout(response.config._wakeTimer)
+      response.config._wakeTimer = null
+    }
+    emitApiStatus('ready')
+    return response
+  },
+  async (error) => {
+    const config = error?.config || {}
+    if (config._wakeTimer) {
+      clearTimeout(config._wakeTimer)
+      config._wakeTimer = null
+    }
+
+    const reqUrl = config.url || ''
+    const status = error?.response?.status
+    const method = String(config.method || 'get').toLowerCase()
+    const isTransient = !error?.response || status === 502 || status === 503 || status === 504 || error?.code === 'ECONNABORTED'
+
+    // Automatic cold-start retry for idempotent GET requests
+    if (method === 'get' && isTransient && (config._retryCount || 0) < 2) {
+      config._retryCount = (config._retryCount || 0) + 1
+      emitApiStatus('waking', 'Backend service is waking up. Retrying connection automatically...')
+      await new Promise((res) => setTimeout(res, config._retryCount * 2000))
+      return api(config)
+    }
+
+    if (isTransient) {
+      emitApiStatus('offline', 'Backend API is temporarily unreachable.')
+    }
+
     if (
-      error?.response?.status === 401 &&
+      status === 401 &&
       !reqUrl.includes('/api/auth/login') &&
       !reqUrl.includes('/api/auth/register')
     ) {
@@ -160,6 +202,48 @@ export const notificationsAPI = {
 export const activityAPI = {
   listAll: () => api.get('/api/activity').then((r) => r.data),
   listByProject: (projectId) => api.get(`/api/activity/projects/${projectId}`).then((r) => r.data),
+}
+
+export const estimationsAPI = {
+  getConfig: (params) => api.get('/api/estimates/config', { params }).then((r) => r.data),
+  updateConfig: (data) => api.put('/api/estimates/config', data).then((r) => r.data),
+  list: (projectId) => api.get(`/api/projects/${projectId}/estimates`).then((r) => r.data),
+  latest: (projectId) => api.get(`/api/projects/${projectId}/estimates/latest`).then((r) => r.data),
+  generate: (projectId, data) =>
+    api.post(`/api/projects/${projectId}/estimates/generate`, data).then((r) => r.data),
+}
+
+export const risksAPI = {
+  getConfig: (params) => api.get('/api/risks/config', { params }).then((r) => r.data),
+  updateConfig: (data) => api.put('/api/risks/config', data).then((r) => r.data),
+  list: (projectId) => api.get(`/api/projects/${projectId}/risks`).then((r) => r.data),
+  latest: (projectId) => api.get(`/api/projects/${projectId}/risks/latest`).then((r) => r.data),
+  analyze: (projectId, data = {}) =>
+    api.post(`/api/projects/${projectId}/risks/analyze`, data).then((r) => r.data),
+  updateAction: (projectId, riskKey, data) =>
+    api.patch(`/api/projects/${projectId}/risks/actions/${encodeURIComponent(riskKey)}`, data).then((r) => r.data),
+}
+
+export const messagesAPI = {
+  inbox: () => api.get('/api/messages/inbox').then((r) => r.data),
+  listByProject: (projectId, markRead = false) =>
+    api.get(`/api/projects/${projectId}/messages`, { params: { mark_read: markRead } }).then((r) => r.data),
+  send: (projectId, data) => api.post(`/api/projects/${projectId}/messages`, data).then((r) => r.data),
+  markRead: (projectId) => api.post(`/api/projects/${projectId}/messages/read`).then((r) => r.data),
+  downloadAttachment: (projectId, messageId, attachmentId) =>
+    api
+      .get(`/api/projects/${projectId}/messages/${messageId}/attachments/${attachmentId}`, {
+        responseType: 'blob',
+      })
+      .then((r) => r.data),
+}
+
+export const ideasAPI = {
+  listAll: (params) => api.get('/api/ideas', { params }).then((r) => r.data),
+  listByProject: (projectId) => api.get(`/api/projects/${projectId}/ideas`).then((r) => r.data),
+  create: (projectId, data) => api.post(`/api/projects/${projectId}/ideas`, data).then((r) => r.data),
+  decide: (projectId, ideaId, data) =>
+    api.post(`/api/projects/${projectId}/ideas/${ideaId}/decide`, data).then((r) => r.data),
 }
 
 export default api
